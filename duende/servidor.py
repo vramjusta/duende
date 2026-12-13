@@ -81,15 +81,33 @@ def atar_a_este_proceso(pid: int) -> None:
         pass
 
 
-def vram_usada_mb() -> Optional[int]:
-    """Memoria usada en la gráfica NVIDIA (None si no hay NVIDIA: en AMD e Intel no se mide)."""
+def vram_graficas() -> list[tuple[int, int]]:
+    """(usada, total) en MB de cada gráfica NVIDIA ([] si no hay NVIDIA: en AMD e Intel no se mide)."""
     try:
-        p = subprocess.run(["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"],
+        p = subprocess.run(["nvidia-smi", "--query-gpu=memory.used,memory.total", "--format=csv,noheader,nounits"],
                            capture_output=True, text=True, timeout=5,
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        return int(p.stdout.strip().splitlines()[0])
+        res = []
+        for linea in p.stdout.strip().splitlines():
+            usada, total = (int(float(x)) for x in linea.split(","))
+            res.append((usada, total))
+        return res
     except Exception:
-        return None
+        return []
+
+
+def vram_usada_mb() -> Optional[int]:
+    """Memoria usada entre todas las gráficas NVIDIA (None si no hay)."""
+    g = vram_graficas()
+    return sum(u for u, _ in g) if g else None
+
+
+def limites_mb(limite_ajustes: int, graficas: list[tuple[int, int]]) -> list[int]:
+    """El límite del vigilante para cada gráfica. Con una sola, el de los ajustes; con varias, el 95 % de cada una
+    (una de 8 GB y otra de 22 GB no pueden tener el mismo límite)."""
+    if len(graficas) == 1 and limite_ajustes:
+        return [limite_ajustes]
+    return [int(t * 0.95) for _, t in graficas]
 
 
 class Servidor:
@@ -175,15 +193,17 @@ class Servidor:
     def _vigilante(self):
         """Si la gráfica se llena del todo, algunos portátiles se cuelgan: por encima del límite, se apaga."""
         while self._vigilar and self.proceso and self.proceso.poll() is None:
-            v = vram_usada_mb()
-            if v:
-                self.pico_mb = max(self.pico_mb, v)
-                if v > self.aj.vram_limite_mb:
-                    self.parar()
-                    self.al_aviso(f"VIGILANTE: la gráfica llegó a {v} MB (límite {self.aj.vram_limite_mb}). "
-                                  f"He apagado el modelo para que no se cuelgue el PC. Cierra programas que usen la "
-                                  f"gráfica (juegos, editores de vídeo…) o usa /perfil ahorro.")
-                    return
+            graficas = vram_graficas()
+            if graficas:
+                self.pico_mb = max(self.pico_mb, sum(u for u, _ in graficas))
+                for i, ((usada, _), limite) in enumerate(zip(graficas, limites_mb(self.aj.vram_limite_mb, graficas))):
+                    if usada > limite:
+                        self.parar()
+                        cual = f"la gráfica {i}" if len(graficas) > 1 else "la gráfica"
+                        self.al_aviso(f"VIGILANTE: {cual} llegó a {usada} MB (límite {limite}). "
+                                      f"He apagado el modelo para que no se cuelgue el PC. Cierra programas que usen la "
+                                      f"gráfica (juegos, editores de vídeo…) o usa /perfil ahorro.")
+                        return
             time.sleep(1)
 
     def parar(self):

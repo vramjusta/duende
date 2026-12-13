@@ -40,7 +40,15 @@ class Equipo:
         return max(self.graficas, key=lambda g: (g.marca == "nvidia", g.vram_mb), default=None)
 
     @property
+    def nvidia(self) -> list[Grafica]:
+        return [g for g in self.graficas if g.marca == "nvidia"]
+
+    @property
     def vram_mb(self) -> int:
+        """Memoria de gráfica que puede usar el modelo. Con varias NVIDIA (p. ej. la del portátil + una externa)
+        llama.cpp reparte el modelo entre todas, así que se suman."""
+        if len(self.nvidia) > 1:
+            return sum(g.vram_mb for g in self.nvidia)
         g = self.grafica
         return g.vram_mb if g and g.marca != "otra" else 0
 
@@ -179,10 +187,14 @@ def backend_para(g: Grafica | None) -> str:
 
 def recomendar(eq: Equipo, forzar: str = "") -> Recomendacion:
     g = eq.grafica
+    if len(eq.nvidia) > 1:
+        # varias NVIDIA: el llama.cpp tiene que valer para la más antigua
+        g = min(eq.nvidia, key=lambda x: (x.capacidad, x.cuda))
     vram_gb = eq.vram_mb / 1024
     ram_gb = eq.ram_mb / 1024
     total = vram_gb + ram_gb
-    motivos = [f"memoria del PC {ram_gb:.0f} GB, gráfica {vram_gb:.0f} GB ({g.nombre if g else 'ninguna'})"]
+    nombres = " + ".join(x.nombre for x in eq.nvidia) if len(eq.nvidia) > 1 else (g.nombre if g else "ninguna")
+    motivos = [f"memoria del PC {ram_gb:.0f} GB, gráfica {vram_gb:.0f} GB ({nombres})"]
     if forzar:
         modelo = catalogo.buscar(forzar)
         if modelo is None:
@@ -198,6 +210,7 @@ def recomendar(eq: Equipo, forzar: str = "") -> Recomendacion:
     if total < modelo.minimo_gb + 2 and contexto > 32768:
         contexto //= 2
         motivos.append(f"vas justo de memoria: contexto {contexto // 1024}k en vez de {modelo.contexto // 1024}k")
-    # el vigilante: si la gráfica se llena del todo, algunos portátiles se cuelgan. Margen de ~5 %.
-    limite = int(g.vram_mb * 0.95) if g and g.marca == "nvidia" else 0
+    # el vigilante: si una gráfica se llena del todo, algunos portátiles se cuelgan. Margen de ~5 %.
+    # Con varias gráficas, el límite de cada una es el 95 % de la suya (esto es el de la más pequeña, para enseñarlo).
+    limite = int(min(x.vram_mb for x in eq.nvidia) * 0.95) if eq.nvidia else 0
     return Recomendacion(modelo, backend, contexto, limite, motivos)
