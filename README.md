@@ -123,6 +123,34 @@ Para ver qué ha detectado sin bajar nada: `duende equipo`.
 
 ---
 
+## ¿Sin gráfica? Modelos gratis de NVIDIA en la nube
+
+Si tu ordenador no tiene gráfica (o es muy justo), Duende puede usar modelos enormes que corren en la nube de NVIDIA,
+**gratis**, con una clave que te dan en su web. No se baja ningún modelo.
+
+1. Entra en [build.nvidia.com](https://build.nvidia.com), crea una cuenta y genera una **API key**.
+2. Guárdala en PowerShell (una sola vez):
+   ```powershell
+   setx NVIDIA_API_KEY "tu-clave"
+   ```
+3. Cierra la terminal, abre otra y escribe:
+   ```
+   duende --nvidia
+   ```
+   Sale un menú con flechas con los modelos disponibles (Kimi, GLM, Mistral Large, Nemotron…). El que elijas se
+   recuerda para la próxima vez. Para ir directo: `duende --nvidia --modelo nvidia/nemotron-3-ultra-550b-a55b`.
+
+Si quieres que `duende` a secas use siempre la nube: `duende instalar --nvidia`. Para volver a tu PC: `duende --local`.
+
+Ten en cuenta:
+- Lo que escribes y lo que Duende lee de tus archivos **sí sale de tu ordenador** (va a NVIDIA). Para cosas privadas,
+  mejor un modelo local.
+- El servicio gratis a veces está saturado: Duende espera y reintenta solo. Si un modelo va muy lento, prueba otro.
+- No todos los modelos usan igual de bien las herramientas. Con Nemotron 3 Ultra y Kimi lo he probado y funcionan.
+- La clave se lee de la variable `NVIDIA_API_KEY`: Duende no la guarda en ningún archivo.
+
+---
+
 ## Cómo funciona por dentro
 
 Duende tiene dos partes: **el cerebro** y **las manos**.
@@ -213,7 +241,8 @@ Remove-Item -Recurse "$env:USERPROFILE\.duende"   # ajustes, conversaciones, lla
 
 ## Privacidad
 
-- El modelo funciona en tu PC: lo que escribes y tus archivos **no salen de tu ordenador**.
+- Con un modelo local, lo que escribes y tus archivos **no salen de tu ordenador**. (Con `--nvidia`, sí: van a la nube
+  de NVIDIA.)
 - Solo se conecta a internet si le pides buscar o abrir una web, y al instalar (para bajar llama.cpp de GitHub y el
   modelo de Hugging Face).
 - Duende no manda estadísticas ni nada parecido a ningún sitio.

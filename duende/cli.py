@@ -225,7 +225,7 @@ def interactivo(aj: config.Ajustes, cwd: Path, servidor_ok_info: str, servidor, 
 
     ui = UI()
     ui.portada(__version__, servidor_ok_info)
-    cliente = Cliente(aj.url, aj.modelo)
+    cliente = config.crear_cliente(aj)
     ctx = crear_contexto(cwd, aj)
     ctx.confirmar = None
     escucha = Escucha(ctx, ui)
@@ -528,7 +528,7 @@ class OyenteTexto(Oyente):
 
 
 def una_orden(aj: config.Ajustes, cwd: Path, texto: str, json_mode: bool, salida: str | None):
-    cliente = Cliente(aj.url, aj.modelo)
+    cliente = config.crear_cliente(aj)
     ctx = crear_contexto(cwd, aj)
     ctx.modo = "libre"
     agente = Agente(cliente, aj, ctx, OyenteTexto(json_mode), memoria=leer_memoria())
@@ -591,12 +591,37 @@ def main(argv=None):
     ap.add_argument("--seguir", action="store_true", help="Retomar la última conversación.")
     ap.add_argument("--rapido", action="store_true", help="Sin pensar.")
     ap.add_argument("--clasico", action="store_true", help="La pantalla de antes (sin la caja de escribir fija).")
+    ap.add_argument("--nvidia", action="store_true", help="Modelos gratis de NVIDIA en la nube (clave en NVIDIA_API_KEY).")
+    ap.add_argument("--modelo", help="Con --nvidia: el modelo, sin menú (p. ej. moonshotai/kimi-k3.1-pro).")
+    ap.add_argument("--local", action="store_true", help="Usar el modelo de este PC aunque los ajustes digan nube.")
     a = ap.parse_args(argv)
 
     config.asegurar_carpetas()
     aj = config.Ajustes.cargar()
     if a.url:
         aj.url, aj.arrancar_servidor = a.url, False
+    if a.local:
+        aj.proveedor = ""
+    elif a.nvidia:
+        aj.proveedor = "nvidia"
+    if aj.proveedor and not a.url:
+        from . import proveedores
+        p = proveedores.PROVEEDORES[aj.proveedor]
+        if not proveedores.clave(p):
+            print(proveedores.explicar_clave(p), file=sys.stderr)
+            sys.exit(1)
+        modelo = a.modelo or (aj.extra.get("modelo_nube") if not a.nvidia else "")
+        if not modelo:
+            try:
+                modelo = proveedores.elegir(p, aj.extra.get("modelo_nube", ""))
+            except Exception as e:
+                print(f"No he podido pedir la lista de modelos a {p.nombre}: {e}", file=sys.stderr)
+                sys.exit(1)
+            if not modelo:
+                return
+        config.guardar_extra("modelo_nube", modelo)
+        aj.url, aj.modelo, aj.gguf = p.url, modelo, modelo
+        aj.arrancar_servidor, aj.contexto, aj.vram_limite_mb = False, p.contexto, 0
     if a.gguf:
         aj.gguf = a.gguf
     if a.libre:
@@ -607,7 +632,7 @@ def main(argv=None):
 
     servidor = None
     info = aj.url
-    cliente = Cliente(aj.url, aj.modelo)
+    cliente = config.crear_cliente(aj)
     # `duende` a secas: elegir qué duende despertar (si no hay ya uno en marcha que usar)
     if (not a.gguf and not a.orden and not a.imprimir and aj.arrancar_servidor and sys.stdin.isatty()
             and len(config.modelos_elegibles()) > 1 and not cliente.disponible()):
@@ -629,6 +654,8 @@ def main(argv=None):
             sys.exit(1)
         aj.contexto = servidor.contexto
         info = f"duende {config.nombre_modelo(aj.gguf)} · modo {servidor.perfil.nombre} · contexto {aj.contexto // 1024}k"
+    elif aj.proveedor:
+        info = f"{aj.modelo} · en la nube ({aj.proveedor}) · contexto {aj.contexto // 1024}k"
     elif cliente.disponible():
         cargado = cliente.modelo_cargado()
         if cargado:

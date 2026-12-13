@@ -1,4 +1,4 @@
-"""Cliente en streaming para llama-server (API compatible con OpenAI)."""
+"""Cliente en streaming para llama-server o cualquier API compatible con OpenAI (p. ej. NVIDIA build)."""
 from __future__ import annotations
 
 import json
@@ -28,15 +28,30 @@ class ErrorModelo(Exception):
     pass
 
 
+# Campos que solo entiende llama.cpp: si una API en la nube los rechaza, se reintenta sin ellos.
+OPCIONALES = ("top_k", "min_p", "chat_template_kwargs", "thinking_budget_tokens", "parallel_tool_calls",
+              "presence_penalty")
+
+
+# esperas (s) entre reintentos cuando un servicio en la nube está saturado (503) o pide frenar (429)
+ESPERAS = (3, 8, 15, 30)
+
+
 class Cliente:
-    def __init__(self, url: str, modelo: str, extra: dict | None = None):
+    def __init__(self, url: str, modelo: str, extra: dict | None = None, api_key: str = ""):
         self.url = url.rstrip("/")
         self.modelo = modelo
         self.extra = extra or {}   # campos extra por servidor (p. ej. vLLM no entiende thinking_budget_tokens)
-        self.http = httpx.Client(timeout=httpx.Timeout(connect=10, read=600, write=60, pool=10))
+        self.api_key = api_key     # con clave = un servicio en la nube (no llama-server en este PC)
+        self.remoto = bool(api_key)
+        self._sin_opcionales = False
+        self.cabeceras = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+        self.http = httpx.Client(timeout=httpx.Timeout(connect=10, read=600, write=60, pool=10), headers=self.cabeceras)
 
     def disponible(self) -> bool:
         try:
+            if self.remoto:
+                return self.http.get(self.url + "/models", timeout=10).status_code == 200
             r = self.http.get(self.url.replace("/v1", "") + "/health", timeout=3)
             return r.status_code == 200
         except Exception:
@@ -44,6 +59,8 @@ class Cliente:
 
     def modelo_cargado(self) -> str:
         """Ruta del GGUF que tiene cargado el llama-server ('' si no responde o no lo dice)."""
+        if self.remoto:
+            return ""
         try:
             r = self.http.get(self.url.replace("/v1", "") + "/props", timeout=2)
             return str(r.json().get("model_path") or "")
@@ -51,6 +68,8 @@ class Cliente:
             return ""
 
     def contar_tokens(self, texto: str) -> int:
+        if self.remoto:
+            return len(texto) // 3
         try:
             r = self.http.post(self.url.replace("/v1", "") + "/tokenize", json={"content": texto}, timeout=20)
             return len(r.json().get("tokens", []))
@@ -61,7 +80,8 @@ class Cliente:
              top_k=20, max_tokens=16384, pensar=True, presence_penalty: float = 0.0, presupuesto_pensar: int | None = None,
              al_pensar: Optional[Callable[[str], None]] = None, al_texto: Optional[Callable[[str], None]] = None,
              al_herramienta: Optional[Callable[[str], None]] = None,
-             cancelado: Optional[Callable[[], bool]] = None, sin_usar_herramientas: bool = False) -> Respuesta:
+             cancelado: Optional[Callable[[], bool]] = None, sin_usar_herramientas: bool = False,
+             _intento: int = 0) -> Respuesta:
         cuerpo = {
             "model": self.modelo,
             "messages": mensajes,
@@ -85,12 +105,16 @@ class Cliente:
         if pensar and presupuesto_pensar and not self.extra.get("sin_presupuesto"):
             cuerpo["thinking_budget_tokens"] = int(presupuesto_pensar)
         cuerpo.update(self.extra.get("cuerpo", {}))
+        if self._sin_opcionales:
+            for k in OPCIONALES:
+                cuerpo.pop(k, None)
         res = Respuesta()
         inicio = time.time()
         llamadas: dict[int, dict] = {}
         # Parar al momento: mientras el modelo lee el prompt (o una imagen) no llega ninguna línea y el bucle de abajo
         # no se entera de que han pulsado Parar. Un vigilante cierra la conexión en cuanto lo piden.
-        http = httpx.Client(timeout=httpx.Timeout(connect=10, read=600, write=60, pool=10)) if cancelado else self.http
+        http = httpx.Client(timeout=httpx.Timeout(connect=10, read=600, write=60, pool=10),
+                            headers=self.cabeceras) if cancelado else self.http
         fin_vigilante = threading.Event()
         if cancelado:
             def vigilar():
@@ -105,6 +129,34 @@ class Cliente:
             threading.Thread(target=vigilar, daemon=True).start()
         try:
             with http.stream("POST", self.url + "/chat/completions", json=cuerpo) as r:
+                if r.status_code in (400, 422) and self.remoto and not self._sin_opcionales \
+                        and any(k in cuerpo for k in OPCIONALES):
+                    # una API en la nube que no entiende los campos de llama.cpp: otra vez sin ellos
+                    r.read()
+                    self._sin_opcionales = True
+                    fin_vigilante.set()
+                    return self.chat(mensajes, herramientas, temperatura=temperatura, top_p=top_p, top_k=top_k,
+                                     max_tokens=max_tokens, pensar=pensar, presence_penalty=presence_penalty,
+                                     presupuesto_pensar=presupuesto_pensar, al_pensar=al_pensar, al_texto=al_texto,
+                                     al_herramienta=al_herramienta, cancelado=cancelado,
+                                     sin_usar_herramientas=sin_usar_herramientas)
+                if r.status_code in (429, 502, 503, 504) and self.remoto and _intento < len(ESPERAS):
+                    # servicio gratis saturado o límite por minuto: esperar y volver a probar
+                    r.read()
+                    fin_vigilante.set()
+                    espera = ESPERAS[_intento]
+                    if al_pensar:
+                        al_pensar(f"[el servicio está saturado (HTTP {r.status_code}): reintento en {espera} s] ")
+                    for _ in range(espera * 10):
+                        if cancelado and cancelado():
+                            res.cancelada = True
+                            return res
+                        time.sleep(0.1)
+                    return self.chat(mensajes, herramientas, temperatura=temperatura, top_p=top_p, top_k=top_k,
+                                     max_tokens=max_tokens, pensar=pensar, presence_penalty=presence_penalty,
+                                     presupuesto_pensar=presupuesto_pensar, al_pensar=al_pensar, al_texto=al_texto,
+                                     al_herramienta=al_herramienta, cancelado=cancelado,
+                                     sin_usar_herramientas=sin_usar_herramientas, _intento=_intento + 1)
                 if r.status_code != 200:
                     texto = r.read().decode("utf-8", "replace")
                     raise ErrorModelo(f"HTTP {r.status_code}: {texto[:600]}")

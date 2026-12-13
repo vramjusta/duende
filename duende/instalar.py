@@ -180,6 +180,31 @@ def enseñar_equipo(eq: equipo.Equipo, rec: equipo.Recomendacion) -> None:
         c.print(f"  [dim]· {mot}[/]")
 
 
+def instalar_nube(proveedor: str) -> int:
+    """Deja Duende usando un proveedor en la nube: comprueba la clave, eliges modelo y se guarda en los ajustes."""
+    from . import proveedores
+    p = proveedores.PROVEEDORES[proveedor]
+    if not proveedores.clave(p):
+        c.print(proveedores.explicar_clave(p))
+        return 1
+    aj = config.Ajustes.cargar()
+    try:
+        modelo = proveedores.elegir(p, aj.extra.get("modelo_nube", ""))
+    except Exception as e:
+        c.print(f"[red]No he podido pedir la lista de modelos a {p.nombre}: {e}[/]")
+        return 1
+    if not modelo:
+        return 1
+    config.asegurar_carpetas()
+    aj = config.Ajustes.cargar()
+    aj.proveedor = proveedor
+    aj.extra["modelo_nube"] = modelo
+    aj.guardar()
+    c.print(f"\n[bold green]✓ Listo.[/] Duende usará [bold]{modelo}[/] en la nube de {p.nombre}. Escribe [bold]duende[/].\n"
+            f"  (Para volver a un modelo de tu PC: [bold]duende --local[/], o [bold]duende instalar[/].)")
+    return 0
+
+
 def main(argv: list[str] | None = None, solo_mirar: bool = False) -> int:
     ap = argparse.ArgumentParser(prog="duende instalar", description="Baja lo que tu PC necesita para Duende.")
     ap.add_argument("--modelo", help="elegir a mano: " + ", ".join(catalogo.POR_ID))
@@ -188,8 +213,13 @@ def main(argv: list[str] | None = None, solo_mirar: bool = False) -> int:
                     help="forzar la versión de llama.cpp (normalmente se elige sola)")
     ap.add_argument("--llama", default=LLAMA_VERSION, help="versión de llama.cpp (bNNNNN)")
     ap.add_argument("--si", action="store_true", help="no preguntar")
+    ap.add_argument("--nvidia", action="store_true",
+                    help="no bajar nada: usar los modelos gratis de NVIDIA en la nube (para PCs sin gráfica)")
     ap.add_argument("--sin-comprobar", action="store_true", help="no comprobar la huella de los archivos (más rápido)")
     a = ap.parse_args(argv or [])
+
+    if a.nvidia:
+        return instalar_nube("nvidia")
 
     eq = equipo.detectar()
     try:

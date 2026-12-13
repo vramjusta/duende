@@ -57,6 +57,7 @@ class Ajustes:
     lora: str = ""                   # adaptador LoRA (GGUF) opcional
     vram_limite_mb: int = 0          # el vigilante apaga el modelo por encima de esto (0 = sin vigilante)
     margen_grafica_mb: int = 1024    # memoria de la gráfica que llama.cpp deja libre al repartir el modelo
+    proveedor: str = ""               # "nvidia" = modelos en la nube (proveedores.py); vacío = este PC
     extra: dict = field(default_factory=dict)
 
     @classmethod
@@ -170,6 +171,16 @@ def buscar_modelo(texto: str) -> tuple[str, str, str] | None:
     """Lo que escribe el usuario («qwen4», «9b»…) → (nombre, descripción, ruta) de uno ya bajado, o None."""
     m = catalogo.buscar(texto)
     return next((x for x in modelos_elegibles() if m and x[0] == m.id), None)
+
+
+def crear_cliente(aj: "Ajustes"):
+    """El cliente del modelo: el llama-server de este PC o, con proveedor, la API en la nube con su clave."""
+    from .llm import Cliente
+    if aj.proveedor:
+        from . import proveedores
+        p = proveedores.PROVEEDORES[aj.proveedor]
+        return Cliente(aj.url, aj.modelo, api_key=proveedores.clave(p))
+    return Cliente(aj.url, aj.modelo)
 
 
 def asegurar_carpetas() -> None:

@@ -103,6 +103,9 @@ def describir_modelo(gguf: str) -> str:
 def seccion_modelo(gguf: str) -> str:
     if not gguf:
         return ""
+    if not gguf.lower().endswith(".gguf"):   # un modelo en la nube (p. ej. moonshotai/kimi-k3.1-pro)
+        return (f"# Tu modelo\nPor debajo funcionas con {gguf}, en la nube (API compatible con OpenAI). Si te "
+                "preguntan qué modelo o IA eres, di este exactamente; no digas que eres otro modelo.")
     return (f"# Tu modelo\nPor debajo funcionas con {describir_modelo(gguf)}, en local con llama.cpp. "
             f"Archivo: {Path(gguf).name}. Si te preguntan qué modelo o IA eres, di este exactamente; no digas que "
             "eres otro modelo ni inventes otro nombre.")

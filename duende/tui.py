@@ -300,7 +300,7 @@ class Terminal(Oyente):
         self.ctx = crear_contexto(cwd, aj)
         self.ctx.confirmar = self._confirmar
         self.ctx.preguntar = self._preguntar
-        self.agente = Agente(Cliente(aj.url, aj.modelo), aj, self.ctx, self, memoria=leer_memoria())
+        self.agente = Agente(config.crear_cliente(aj), aj, self.ctx, self, memoria=leer_memoria())
         self.sesion = Sesion(self.agente)
         self.grabadora = compartidas.Grabadora(self, compartidas.nueva(self.ctx.cwd))
         self.agente.oyente = self.grabadora
