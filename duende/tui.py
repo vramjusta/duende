@@ -582,7 +582,9 @@ class Terminal(Oyente):
                    "⏵⏵ libre: no pregunta (shift+tab)" if libre else "con permiso (shift+tab)"),
                   (2, "class:pie", f" · pensar {modo_pensar(self.aj.pensar, getattr(self.aj, 'pensar_auto', False))}")]
         if self.agente.ultima_velocidad:
-            partes.append((3, "class:pie", f" · {self.agente.ultima_velocidad:.0f} tok/s"))
+            lee = getattr(self.agente, "ultima_lectura", 0)
+            partes.append((3, "class:pie", (f" · lee {lee:.0f} · escribe {self.agente.ultima_velocidad:.0f} tok/s"
+                                            if lee else f" · {self.agente.ultima_velocidad:.0f} tok/s")))
         partes.append((1, "class:pie.aviso" if pct > 75 else "class:pie", f" · {pct:.0f}% contexto  "))
         sitio = self._ancho() - sum(len(t) for _, t in self._pie_izq()) - 2
         while partes and sum(len(t) for _, _, t in partes) > sitio:
@@ -1466,7 +1468,7 @@ class Terminal(Oyente):
             from .servidor import vram_usada_mb
             perf = self.servidor.perfil.nombre if self.servidor and self.servidor.perfil else "externo"
             di(f"modelo {Path(aj.gguf).name} · perfil {perf} · gráfica {vram_usada_mb()} MB (pico "
-               f"{self.servidor.pico_mb if self.servidor else '?'} MB) · {ag.ultima_velocidad:.1f} tok/s · "
+               f"{self.servidor.pico_mb if self.servidor else '?'} MB) · escribe {ag.ultima_velocidad:.1f} tok/s · lee {getattr(ag, 'ultima_lectura', 0):.0f} tok/s · "
                f"contexto {ag.tokens_usados}/{aj.contexto}")
         else:
             di(f"no conozco {cmd}: escribe /ayuda", "mal")

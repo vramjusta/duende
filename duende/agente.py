@@ -136,6 +136,7 @@ class Agente:
         self.mensajes: list[dict] = [{"role": "system", "content": sistema or prompt_mod.construir(ctx.cwd, ctx.plataforma, memoria)}]
         self.tokens_usados = 0
         self.ultima_velocidad = 0.0
+        self.ultima_lectura = 0.0      # tokens/s leyendo el prompt (aprox. en la nube)
         self.registro: list[dict] = []   # eventos para guardar la sesión
         self.llamada_actual = ""          # id de la llamada a herramienta en curso (para emparejar en la UI)
         self.pensar_turno = bool(getattr(ajustes, "pensar", True))
@@ -217,6 +218,7 @@ class Agente:
             if r.tokens_prompt:
                 self.tokens_usados = r.tokens_prompt + r.tokens_salida
             self.ultima_velocidad = r.velocidad or self.ultima_velocidad
+            self.ultima_lectura = r.velocidad_lectura or self.ultima_lectura
             msg = {"role": "assistant", "content": r.contenido.strip()}
             if r.razonamiento.strip():
                 msg["reasoning_content"] = r.razonamiento.strip()

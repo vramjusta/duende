@@ -21,6 +21,7 @@ class Respuesta:
     velocidad: float = 0.0          # tokens/s de generación
     velocidad_lectura: float = 0.0  # tokens/s de lectura del prompt
     segundos: float = 0.0
+    espera: float = 0.0             # segundos hasta la primera palabra (leer el prompt + cola, en la nube)
     cancelada: bool = False
 
 
@@ -110,6 +111,7 @@ class Cliente:
                 cuerpo.pop(k, None)
         res = Respuesta()
         inicio = time.time()
+        primero = 0.0   # cuándo llegó lo primero que escribe el modelo
         llamadas: dict[int, dict] = {}
         # Parar al momento: mientras el modelo lee el prompt (o una imagen) no llega ninguna línea y el bucle de abajo
         # no se entera de que han pulsado Parar. Un vigilante cierra la conexión en cuanto lo piden.
@@ -184,6 +186,9 @@ class Cliente:
                         res.velocidad_lectura = t.get("prompt_per_second", 0) or 0
                     for op in trozo.get("choices") or []:
                         d = op.get("delta") or {}
+                        if not primero and (d.get("content") or d.get("reasoning_content") or d.get("reasoning")
+                                            or d.get("tool_calls")):
+                            primero = time.time()
                         pens = d.get("reasoning_content") or d.get("reasoning")
                         if pens:
                             res.razonamiento += pens
@@ -225,7 +230,15 @@ class Cliente:
         for n, ll in enumerate(res.llamadas):
             if not ll["id"]:
                 ll["id"] = f"call_{int(time.time() * 1000)}_{n}"
-        res.segundos = time.time() - inicio
-        if not res.velocidad and res.tokens_salida and res.segundos:
-            res.velocidad = res.tokens_salida / res.segundos
+        fin = time.time()
+        res.segundos = fin - inicio
+        res.espera = (primero - inicio) if primero else 0.0
+        # sin «timings» (APIs en la nube): se mide aquí. Escribir = desde la primera palabra; leer = tokens del prompt
+        # entre lo que tardó en llegar la primera (en la nube incluye la cola: es aproximado)
+        if not res.velocidad and res.tokens_salida:
+            escribiendo = fin - primero if primero else res.segundos
+            if escribiendo > 0.2:
+                res.velocidad = res.tokens_salida / escribiendo
+        if not res.velocidad_lectura and res.tokens_prompt and res.espera > 0.05:
+            res.velocidad_lectura = res.tokens_prompt / res.espera
         return res
