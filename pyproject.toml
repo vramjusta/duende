@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "duende"
+version = "1.2.0"
+description = "Agente local para Windows: hace cosas en tu PC (archivos, terminal, internet, ratón y teclado) con un modelo que corre en tu PC."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = [
+    "rich>=14",
+    "prompt_toolkit>=3.0.50",
+    "httpx>=0.27",
+    "psutil>=6",
+    "pillow>=11",
+    "pyperclip>=1.9",
+    "openpyxl>=3.1",
+    "pypdf>=5",
+    "trafilatura>=2",
+    "ddgs>=9",
+    "playwright>=1.50",
+    "mss>=10",
+    "comtypes>=1.4; sys_platform == 'win32'",
+    "pyautogui>=0.9.54; sys_platform == 'win32'",
+    "pygetwindow>=0.0.9; sys_platform == 'win32'",
+]
+
+[project.optional-dependencies]
+pruebas = ["pytest>=8", "aiohttp>=3.10", "pyte>=0.8", "pywinpty>=2; sys_platform == 'win32'"]
+
+[project.scripts]
+duende = "duende.cli:main"
+
+[tool.setuptools]
+packages = ["duende", "duende.tools"]
+
+[tool.setuptools.package-data]
+duende = ["plantillas/*.jinja"]
