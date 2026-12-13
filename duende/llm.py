@@ -236,9 +236,10 @@ class Cliente:
         # sin «timings» (APIs en la nube): se mide aquí. Escribir = desde la primera palabra; leer = tokens del prompt
         # entre lo que tardó en llegar la primera (en la nube incluye la cola: es aproximado)
         if not res.velocidad and res.tokens_salida:
-            escribiendo = fin - primero if primero else res.segundos
-            if escribiendo > 0.2:
-                res.velocidad = res.tokens_salida / escribiendo
+            escribiendo = fin - primero if primero else 0.0
+            # respuesta cortísima que llega de golpe: medir desde la primera palabra daría un número absurdo,
+            # así que se usa el tiempo total (se queda corto, pero no sale en blanco)
+            res.velocidad = res.tokens_salida / (escribiendo if escribiendo > 0.3 else max(res.segundos, 0.05))
         if not res.velocidad_lectura and res.tokens_prompt and res.espera > 0.05:
             res.velocidad_lectura = res.tokens_prompt / res.espera
         return res
