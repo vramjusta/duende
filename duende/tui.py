@@ -580,10 +580,11 @@ class Terminal(Oyente):
         # (prioridad, estilo, texto): se muestran en este orden, se quitan de la prioridad más alta a la más baja
         partes = [(0, "class:pie.libre" if libre else "class:pie",
                    "⏵⏵ libre: no pregunta (shift+tab)" if libre else "con permiso (shift+tab)"),
-                  (2, "class:pie", f" · pensar {modo_pensar(self.aj.pensar, getattr(self.aj, 'pensar_auto', False))}")]
+                  (3, "class:pie", f" · pensar {modo_pensar(self.aj.pensar, getattr(self.aj, 'pensar_auto', False))}")]
         if self.agente.ultima_velocidad:
+            # la velocidad va antes que «pensar» si no cabe todo; corta: «lee 623 · 54 tok/s»
             lee = getattr(self.agente, "ultima_lectura", 0)
-            partes.append((3, "class:pie", (f" · lee {lee:.0f} · escribe {self.agente.ultima_velocidad:.0f} tok/s"
+            partes.append((2, "class:pie", (f" · lee {lee:.0f} · {self.agente.ultima_velocidad:.0f} tok/s"
                                             if lee else f" · {self.agente.ultima_velocidad:.0f} tok/s")))
         partes.append((1, "class:pie.aviso" if pct > 75 else "class:pie", f" · {pct:.0f}% contexto  "))
         sitio = self._ancho() - sum(len(t) for _, t in self._pie_izq()) - 2
